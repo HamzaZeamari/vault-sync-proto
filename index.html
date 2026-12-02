@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; img-src 'none'; font-src 'none'; media-src 'none'; frame-src 'none';" />
+  <title>Test Prototype — Sync Apple Passwords ↔ Bitwarden</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 900px; margin: 20px auto; padding: 0 14px; color: #111; line-height: 1.45; }
+    .warn { background: #fff3cd; border: 1px solid #ffe69c; padding: 12px; border-radius: 8px; margin-bottom: 14px; font-size: 14px; }
+    .card { border: 1px solid #ddd; border-radius: 8px; padding: 14px; margin-bottom: 14px; }
+    button { padding: 10px 14px; border-radius: 8px; border: 1px solid #ccc; background: #f8f9fa; cursor: pointer; font-size: 15px; margin: 4px 6px 4px 0; }
+    button.primary { background: #0d6efd; color: #fff; border-color: #0d6efd; }
+    ul { padding-left: 18px; }
+    .muted { color: #555; font-size: 13px; }
+    .fallback-box { background: #f8f9fa; border: 1px solid #ced4da; border-radius: 8px; padding: 12px; margin-top: 12px; }
+    .fallback-box textarea { width: 100%; box-sizing: border-box; min-height: 110px; font-family: monospace; font-size: 12px; margin: 8px 0; padding: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Prototype Test — Apple Passwords ↔ Bitwarden</h1>
+  <div class="warn">
+    <strong>Phase de test (données fictives uniquement) :</strong> n'utilisez jamais vos vrais exports sur ce prototype. Les CSV sont en clair. Tout s'exécute localement (CSP <code>default-src 'none'</code>, <code>connect-src 'none'</code>, <code>form-action 'none'</code>, zéro stockage). « Vider la session » efface les références JS et révoque les URLs Blob temporaires (sans garantir l'effacement physique de la RAM).
+  </div>
+
+  <div class="card">
+    <label>CSV Apple Passwords : <input type="file" id="appleFile" accept=".csv,text/csv" /></label><br /><br />
+    <label>CSV Bitwarden : <input type="file" id="bwFile" accept=".csv,text/csv" /></label><br /><br />
+    <button class="primary" id="runBtn">Comparer localement</button>
+    <button id="clearBtn">Vider la session</button>
+  </div>
+
+  <div id="output" class="card" style="display:none;"></div>
+
+  <div id="copyFallbackBox" class="card fallback-box" style="display:none;">
+    <strong id="copyFallbackTitle">Copie manuelle de secours</strong>
+    <p id="copyFallbackHint" class="muted"></p>
+    <textarea id="copyFallbackArea" readonly aria-label="Contenu CSV à copier manuellement"></textarea>
+    <div>
+      <button id="selectFallbackBtn">Tout sélectionner</button>
+      <button id="closeFallbackBtn">Fermer et effacer cette zone</button>
+    </div>
+  </div>
+
+  <script id="vault-engine">
+  (function (globalScope) {
+    "use strict";
+
+    const APPLE_HEADERS = ["Title", "URL", "Username", "Password", "Notes", "OTPAuth"];
+    const BW_HEADERS = ["folder", "favorite", "type", "name", "notes", "fields", "reprompt", "login_uri", "login_username", "login_password", "login_totp"];
+
+    // Heuristique conservatrice minimale (ne prétend pas être une Public Suffix List complète).
+    // Utilisée uniquement pour proposer des candidats de rapprochement manuel, jamais pour une fusion automatique.
+    const CONSERVATIVE_MULTI_LABEL_SUFFIXES = new Set([
+      "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au",
+      "co.jp", "ne.jp", "or.jp", "com.br", "com.mx", "co.nz", "co.za",
+      "asso.fr", "nom.fr", "prd.fr", "tm.fr", "com.fr", "gouv.fr"
+    ]);
+
+    function parseCSV(text) {
+      if (typeof text !== "string") throw new Error("Entrée CSV invalide.");
+      const clean = text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text;
+      const rows = [];
+      let row = [];
+      let field = "";
+      let inQuotes = false;
+      let atFieldStart = true;
+      let justClosedQuote = false;
+      let rowNum = 1;
+      let colNum = 1;
+
+      for (let i = 0; i < clean.length; i++) {
+        const ch = clean[i];
+        if (inQuotes) {
+          if (ch === '"') {
+            if (clean[i + 1] === '"') {
+              field += '"';
+              i++;
+            } else {
+              inQuotes = false;
+              justClosedQuote = true;
+            }
+          } else {
+            if (ch === "\n") rowNum++;
+            field += ch;
+          }
+        } else {
+          if (justClosedQuote) {
+            if (ch === ",") {
+              row.push(field);
+              field = "";
+              atFieldStart = true;
+              justClosedQuote = false;
+              colNum++;
+            } else if (ch === "\r") {
+              if (clean[i + 1] === "\n") i++;
+              row.push(field);
+              rows.push(row);
+              row = [];
+              field = "";
+              atFieldStart = true;
+              justClosedQuote = false;
+              rowNum++;
+              colNum = 1;
+            } else if (ch === "\n") {
+              row.push(field);
+              rows.push(row);
+              row = [];
+              field = "";
+              atFieldStart = true;
+              justClosedQuote = false;
+              rowNum++;
+              colNum = 1;
+            } else {
+              throw new Error(`CSV invalide (ligne ${rowNum}, colonne ${colNum}) : caractère inattendu après guillemet fermant.`);
+            }
+          } else if (ch === '"') {
+            if (!atFieldStart) {
+              throw new Error(`CSV invalide (ligne ${rowNum}, colonne ${colNum}) : guillemet mal placé dans un champ non quoté.`);
+            }
+            inQuotes = true;
+            atFieldStart = false;
+          } else if (ch === ",") {
+            row.push(field);
+            field = "";
+            atFieldStart = true;
+            colNum++;
+          } else if (ch === "\r") {
+            if (clean[i + 1] === "\n") i++;
+            row.push(field);
+            rows.push(row);
+            row = [];
+            field = "";
+            atFieldStart = true;
+            rowNum++;
+            colNum = 1;
+          } else if (ch === "\n") {
+            row.push(field);
+            rows.push(row);
+            row = [];
+            field = "";
+            atFieldStart = true;
+            rowNum++;
+            colNum = 1;
+          } else {
+            field += ch;
+            atFieldStart = false;
+          }
+        }
+      }
+      if (inQuotes) {
+        throw new Error(`CSV invalide (ligne ${rowNum}, colonne ${colNum}) : guillemet non fermé en fin de fichier.`);
+      }
+      if (field.length > 0 || row.length > 0 || justClosedQuote) {
+        row.push(field);
+        rows.push(row);
+      }
+      return rows.filter(r => !(r.length === 1 && r[0] === ""));
+    }
+
+    function escapeCSVField(val) {
+      const s = val == null ? "" : String(val);
+      return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }
+
+    function serializeCSV(headers, rows) {
+      const lines = [headers.map(escapeCSVField).join(",")];
+      for (const r of rows) {
+        lines.push(headers.map(h => escapeCSVField(r[h] ?? "")).join(","));
+      }
+      return lines.join("\n");
+    }
+
+    function getRootDomain(host) {
+      if (!host || /^\d+\.\d+\.\d+\.\d+$/.test(host) || !host.includes(".")) return host;
+      const parts = host.split(".");
+      if (parts.length <= 2) return host;
+      const lastTwo = parts.slice(-2).join(".");
+      if (CONSERVATIVE_MULTI_LABEL_SUFFIXES.has(lastTwo) && parts.length >= 3) return parts.slice(-3).join(".");
+      return lastTwo;
+    }
+
+    function extractHostAndUrl(rawUri) {
+      const raw = (rawUri || "").trim();
+      if (!raw) return { normalizedUrl: "", host: "", rootDomain: "", isAppUri: false };
+      if (/^(androidapp|iosapp|app):\/\//i.test(raw)) {
+        return { normalizedUrl: raw.toLowerCase(), host: raw.toLowerCase(), rootDomain: "", isAppUri: true };
+      }
+      const candidate = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : "https://" + raw;
+      try {
+        const u = new URL(candidate);
+        const host = u.hostname.toLowerCase();
+        const port = ((u.protocol === "http:" && u.port === "80") || (u.protocol === "https:" && u.port === "443")) ? "" : (u.port ? ":" + u.port : "");
+        const path = u.pathname === "/" ? "" : u.pathname;
+        return { normalizedUrl: `${u.protocol}//${host}${port}${path}${u.search}`, host, rootDomain: getRootDomain(host), isAppUri: false };
+      } catch {
+        return { normalizedUrl: raw.toLowerCase(), host: raw.toLowerCase(), rootDomain: "", isAppUri: false };
+      }
+    }
+
+    function validateTOTP(rawTotp) {
+      const val = (rawTotp || "").trim();
+      if (!val) {
+        return {
+          present: false, valid: true, format: "none",
+          params: null, normalizedForApple: "", normalizedForBw: "",
+          appleConvertible: true, bwConvertible: true, reason: null
+        };
+      }
+      if (/^otpauth:\/\//i.test(val)) {
+        try {
+          const u = new URL(val);
+          if (u.protocol !== "otpauth:" || u.hostname.toLowerCase() !== "totp") {
+            return {
+              present: true, valid: false, format: "unsupported-otpauth",
+              params: null, normalizedForApple: "", normalizedForBw: "",
+              appleConvertible: false, bwConvertible: false,
+              reason: "Type OTP non-TOTP non supporté (exclu du delta)"
+            };
+          }
+          const secret = (u.searchParams.get("secret") || "").replace(/\s+/g, "").toUpperCase();
+          if (!/^[A-Z2-7]{8,}={0,6}$/.test(secret)) {
+            return {
+              present: true, valid: false, format: "invalid-otpauth",
+              params: null, normalizedForApple: "", normalizedForBw: "",
+              appleConvertible: false, bwConvertible: false,
+              reason: "Secret TOTP Base32 invalide (exclu du delta)"
+            };
+          }
+          const digitsRaw = u.searchParams.get("digits");
+          const digits = digitsRaw || "6";
+          if (digits !== "6" && digits !== "8") {
+            return {
+              present: true, valid: false, format: "invalid-otpauth",
+              params: null, normalizedForApple: "", normalizedForBw: "",
+              appleConvertible: false, bwConvertible: false,
+              reason: "Paramètre digits TOTP non standard (exclu du delta)"
+            };
+          }
+          const algo = (u.searchParams.get("algorithm") || "SHA1").toUpperCase();
+          if (!["SHA1", "SHA256", "SHA512"].includes(algo)) {
+            return {
+              present: true, valid: false, format: "invalid-otpauth",
+              params: null, normalizedForApple: "", normalizedForBw: "",
+              appleConvertible: false, bwConvertible: false,
+              reason: "Algorithme TOTP non standard (exclu du delta)"
+            };
+          }
+          const periodRaw = u.searchParams.get("period");
+          const period = periodRaw || "30";
+          if (!/^\d+$/.test(period) || Number(period) <= 0) {
+            return {
+              present: true, valid: false, format: "invalid-otpauth",
+              params: null, normalizedForApple: "", normalizedForBw: "",
+              appleConvertible: false, bwConvertible: false,
+              reason: "Période TOTP invalide (exclu du delta)"
+            };
+          }
+          const issuer = u.searchParams.get("issuer") || "";
+          const label = decodeURIComponent(u.pathname.replace(/^\/+/, ""));
+          const canonicalParams = new URLSearchParams();
+          canonicalParams.set("secret", secret);
+          if (issuer) canonicalParams.set("issuer", issuer);
+          canonicalParams.set("algorithm", algo);
+          canonicalParams.set("digits", digits);
+          canonicalParams.set("period", period);
+          const encodedLabel = label.split("/").map(encodeURIComponent).join("/");
+          const canonicalUri = `otpauth://totp/${encodedLabel}?${canonicalParams.toString()}`;
+
+          return {
+            present: true, valid: true, format: "otpauth",
+            params: { secret, algorithm: algo, digits: Number(digits), period: Number(period), issuer, label },
+            normalizedForApple: canonicalUri,
+            normalizedForBw: canonicalUri,
+            appleConvertible: true,
+            bwConvertible: true,
+            reason: null
+          };
+        } catch {
+          return {
+            present: true, valid: false, format: "invalid-otpauth",
+            params: null, normalizedForApple: "", normalizedForBw: "",
+            appleConvertible: false, bwConvertible: false,
+            reason: "URI otpauth malformée (exclu du delta)"
+          };
+        }
+      }
+      const rawSecret = val.replace(/\s+/g, "").toUpperCase();
+      if (/^[A-Z2-7]{16,}={0,6}$/.test(rawSecret)) {
+        // Un secret Base32 brut est accepté par Bitwarden, mais n'est pas garanti équivalent à une URI otpauth:// pour Apple Passwords
+        // (issuer, label, algorithm, digits et period peuvent différer des valeurs par défaut).
+        return {
+          present: true, valid: true, format: "raw-base32",
+          params: { secret: rawSecret, algorithm: null, digits: null, period: null, issuer: "", label: "" },
+          normalizedForApple: "",
+          normalizedForBw: rawSecret,
+          appleConvertible: false,
+          bwConvertible: true,
+          reason: "Secret Base32 brut : non convertible avec certitude en URI otpauth:// pour Apple Passwords (exclu du delta Apple)"
+        };
+      }
+      return {
+        present: true, valid: false, format: "unknown",
+        params: null, normalizedForApple: "", normalizedForBw: "",
+        appleConvertible: false, bwConvertible: false,
+        reason: "Format TOTP non reconnu (exclu du delta)"
+      };
+    }
+
+    function parseAppleCSV(text) {
+      const rows = parseCSV(text);
+      if (rows.length === 0) throw new Error("Fichier Apple CSV vide.");
+      const header = rows[0];
+      if (header.length !== APPLE_HEADERS.length || APPLE_HEADERS.some((h, idx) => header[idx] !== h)) {
+        throw new Error("En-têtes Apple CSV invalides. Attendu : " + APPLE_HEADERS.join(","));
+      }
+      const entries = [];
+      for (let i = 1; i < rows.length; i++) {
+        const r = rows[i];
+        if (r.length !== APPLE_HEADERS.length) throw new Error(`Ligne Apple ${i + 1} : nombre de colonnes incorrect (${r.length}).`);
+        const obj = {};
+        APPLE_HEADERS.forEach((h, idx) => { obj[h] = r[idx] ?? ""; });
+        entries.push({
+          source: "apple", id: "apple-" + i, title: obj.Title.trim(), url: obj.URL.trim(),
+          username: obj.Username.trim(), usernameKey: obj.Username.trim().toLowerCase(),
+          password: obj.Password, notes: obj.Notes, totpRaw: obj.OTPAuth.trim(),
+          totpInfo: validateTOTP(obj.OTPAuth), ...extractHostAndUrl(obj.URL)
+        });
+      }
+      return entries;
+    }
+
+    function parseBitwardenCSV(text) {
+      const rows = parseCSV(text);
+      if (rows.length === 0) throw new Error("Fichier Bitwarden CSV vide.");
+      const header = rows[0];
+      if (header.length !== BW_HEADERS.length || BW_HEADERS.some((h, idx) => header[idx] !== h)) {
+        throw new Error("En-têtes Bitwarden CSV invalides. Attendu : " + BW_HEADERS.join(","));
+      }
+      const entries = [];
+      const unsupported = [];
+      for (let i = 1; i < rows.length; i++) {
+        const r = rows[i];
+        if (r.length !== BW_HEADERS.length) throw new Error(`Ligne Bitwarden ${i + 1} : nombre de colonnes incorrect (${r.length}).`);
+        const obj = {};
+        BW_HEADERS.forEach((h, idx) => { obj[h] = r[idx] ?? ""; });
+        if (obj.type !== "login") {
+          unsupported.push({ id: "bw-" + i, type: obj.type || "inconnu", name: obj.name });
+          continue;
+        }
+        const rawUris = obj.login_uri.split(",").map(s => s.trim()).filter(Boolean);
+        const primaryUrl = rawUris[0] || "";
+        entries.push({
+          source: "bitwarden", id: "bw-" + i, title: obj.name.trim(), url: primaryUrl, allUrls: rawUris,
+          username: obj.login_username.trim(), usernameKey: obj.login_username.trim().toLowerCase(),
+          password: obj.login_password, notes: obj.notes, totpRaw: obj.login_totp.trim(),
+          totpInfo: validateTOTP(obj.login_totp), ...extractHostAndUrl(primaryUrl)
+        });
+      }
+      return { entries, unsupported };
+    }
+
+    function detectInternalDuplicates(entries) {
+      const map = new Map();
+      for (const e of entries) {
+        const key = `${e.host}|${e.usernameKey}`;
+        if (!map.has(key)) map.set(key, []);
+        map.get(key).push(e);
+      }
+      return [...map.values()].filter(g => g.length > 1);
+    }
+
+    function compareVaults(appleEntries, bwEntries, manualPairs = []) {
+      const appleDups = detectInternalDuplicates(appleEntries);
+      const bwDups = detectInternalDuplicates(bwEntries);
+      const matchedApple = new Set();
+      const matchedBw = new Set();
+      const identical = [];
+      const passwordModified = [];
+      const usernameModified = [];
+      const candidates = [];
+
+      for (const pair of manualPairs) {
+        const a = appleEntries.find(x => x.id === pair.appleId);
+        const b = bwEntries.find(x => x.id === pair.bwId);
+        if (a && b && !matchedApple.has(a.id) && !matchedBw.has(b.id)) {
+          matchedApple.add(a.id); matchedBw.add(b.id);
+          if (a.usernameKey !== b.usernameKey) usernameModified.push({ apple: a, bitwarden: b, manual: true });
+          else if (a.password !== b.password) passwordModified.push({ apple: a, bitwarden: b, manual: true });
+          else identical.push({ apple: a, bitwarden: b, manual: true });
+        }
+      }
+
+      for (const a of appleEntries) {
+        if (matchedApple.has(a.id)) continue;
+        const exact = bwEntries.filter(b => !matchedBw.has(b.id) && a.host && b.host && a.host === b.host && a.usernameKey === b.usernameKey);
+        if (exact.length === 1) {
+          const b = exact[0];
+          matchedApple.add(a.id); matchedBw.add(b.id);
+          if (a.password === b.password) identical.push({ apple: a, bitwarden: b });
+          else passwordModified.push({ apple: a, bitwarden: b });
+        }
+      }
+
+      const unmatchedApple = appleEntries.filter(a => !matchedApple.has(a.id));
+      const unmatchedBw = bwEntries.filter(b => !matchedBw.has(b.id));
+
+      for (const a of [...unmatchedApple]) {
+        if (matchedApple.has(a.id)) continue;
+        const sameHostBw = unmatchedBw.filter(b => !matchedBw.has(b.id) && a.host && b.host === a.host);
+        const sameHostApple = unmatchedApple.filter(x => !matchedApple.has(x.id) && x.host === a.host);
+        if (sameHostBw.length === 1 && sameHostApple.length === 1) {
+          const b = sameHostBw[0];
+          matchedApple.add(a.id); matchedBw.add(b.id);
+          usernameModified.push({ apple: a, bitwarden: b });
+        }
+      }
+
+      const stillApple = appleEntries.filter(a => !matchedApple.has(a.id));
+      const stillBw = bwEntries.filter(b => !matchedBw.has(b.id));
+      for (const a of stillApple) {
+        for (const b of stillBw) {
+          const sameRoot = a.rootDomain && b.rootDomain && a.rootDomain === b.rootDomain && a.host !== b.host;
+          const sameCredsDiffUrl = a.usernameKey && a.usernameKey === b.usernameKey && a.password === b.password;
+          const sameTitleUser = a.title && b.title && a.title.toLowerCase() === b.title.toLowerCase() && a.usernameKey === b.usernameKey;
+          if ((sameRoot && a.usernameKey === b.usernameKey) || sameCredsDiffUrl || sameTitleUser) {
+            candidates.push({
+              apple: a, bitwarden: b,
+              reason: sameRoot ? "Même domaine base heuristique (sous-domaine différent)" : (sameCredsDiffUrl ? "Même identifiant et mot de passe, URL différente" : "Même titre et identifiant")
+            });
+          }
+        }
+      }
+
+      const totpWarnings = [];
+      for (const a of stillApple) {
+        if (a.totpInfo && a.totpInfo.present && !a.totpInfo.bwConvertible) {
+          totpWarnings.push({ source: "apple", title: a.title || a.host, reason: a.totpInfo.reason });
+        }
+      }
+      for (const b of stillBw) {
+        if (b.totpInfo && b.totpInfo.present && !b.totpInfo.appleConvertible) {
+          totpWarnings.push({ source: "bitwarden", title: b.title || b.host, reason: b.totpInfo.reason });
+        }
+      }
+
+      return { identical, newInApple: stillApple, newInBitwarden: stillBw, passwordModified, usernameModified, candidates, appleDups, bwDups, totpWarnings };
+    }
+
+    function generateDeltaForBitwarden(appleEntries) {
+      return serializeCSV(BW_HEADERS, appleEntries.map(a => ({
+        folder: "", favorite: "", type: "login", name: a.title || a.host || "Compte",
+        notes: a.notes || "", fields: "", reprompt: "0", login_uri: a.url || "",
+        login_username: a.username || "", login_password: a.password || "",
+        login_totp: a.totpInfo && a.totpInfo.valid && a.totpInfo.bwConvertible ? a.totpInfo.normalizedForBw : ""
+      })));
+    }
+
+    function generateDeltaForApple(bwEntries) {
+      return serializeCSV(APPLE_HEADERS, bwEntries.map(b => ({
+        Title: b.title || b.host || "Compte",
+        URL: b.url || "",
+        Username: b.username || "",
+        Password: b.password || "",
+        Notes: b.notes || "",
+        OTPAuth: b.totpInfo && b.totpInfo.valid && b.totpInfo.appleConvertible ? b.totpInfo.normalizedForApple : ""
+      })));
+    }
+
+    globalScope.VaultSyncEngine = {
+      APPLE_HEADERS, BW_HEADERS, parseCSV, serializeCSV, extractHostAndUrl,
+      getRootDomain, validateTOTP, parseAppleCSV, parseBitwardenCSV,
+      compareVaults, generateDeltaForBitwarden, generateDeltaForApple
+    };
+  })(typeof window !== "undefined" ? window : globalThis);
+
+  if (typeof document !== "undefined") {
+    let state = { apple: [], bw: [], unsupported: [], diff: null };
+    let activeBlobUrls = [];
+
+    function revokeAllBlobUrls() {
+      for (const url of activeBlobUrls) {
+        try { URL.revokeObjectURL(url); } catch {}
+      }
+      activeBlobUrls = [];
+    }
+
+    function downloadCSV(filename, content) {
+      const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      activeBlobUrls.push(url);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        if (a.parentNode) a.parentNode.removeChild(a);
+      }, 2000);
+    }
+
+    function showCopyFallback(label, content, reasonText) {
+      const box = document.getElementById("copyFallbackBox");
+      const title = document.getElementById("copyFallbackTitle");
+      const hint = document.getElementById("copyFallbackHint");
+      const area = document.getElementById("copyFallbackArea");
+      title.textContent = `Copie manuelle de secours — ${label}`;
+      hint.textContent = `${reasonText} Touchez « Tout sélectionner », puis copiez manuellement (iOS Safari : toucher la zone sélectionnée → Copier).`;
+      area.value = content;
+      box.style.display = "block";
+      area.focus();
+      area.select();
+      try { area.setSelectionRange(0, area.value.length); } catch {}
+    }
+
+    function hideCopyFallback() {
+      const box = document.getElementById("copyFallbackBox");
+      const area = document.getElementById("copyFallbackArea");
+      area.value = "";
+      box.style.display = "none";
+    }
+
+    async function copyWithFallback(label, content, btn) {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        try {
+          await navigator.clipboard.writeText(content);
+          btn.textContent = `Copié (${label})`;
+          return;
+        } catch {}
+      }
+      showCopyFallback(label, content, "API presse-papiers indisponible ou refusée.");
+      btn.textContent = `Zone manuelle ouverte (${label})`;
+    }
+
+    function addListSection(parent, title, items, formatter) {
+      const h = document.createElement("h3");
+      h.textContent = `${title} (${items.length})`;
+      parent.appendChild(h);
+      if (items.length === 0) return;
+      const ul = document.createElement("ul");
+      for (const item of items) {
+        const li = document.createElement("li");
+        li.textContent = formatter(item);
+        ul.appendChild(li);
+      }
+      parent.appendChild(ul);
+    }
+
+    document.getElementById("selectFallbackBtn").addEventListener("click", () => {
+      const area = document.getElementById("copyFallbackArea");
+      area.focus();
+      area.select();
+      try { area.setSelectionRange(0, area.value.length); } catch {}
+    });
+
+    document.getElementById("closeFallbackBtn").addEventListener("click", hideCopyFallback);
+    window.addEventListener("pagehide", revokeAllBlobUrls);
+
+    document.getElementById("runBtn").addEventListener("click", async () => {
+      const fA = document.getElementById("appleFile").files[0];
+      const fB = document.getElementById("bwFile").files[0];
+      const out = document.getElementById("output");
+      hideCopyFallback();
+      if (!fA || !fB) {
+        out.style.display = "block";
+        out.textContent = "Sélectionnez les deux fichiers CSV.";
+        return;
+      }
+      try {
+        const [txtA, txtB] = await Promise.all([fA.text(), fB.text()]);
+        state.apple = window.VaultSyncEngine.parseAppleCSV(txtA);
+        const bwParsed = window.VaultSyncEngine.parseBitwardenCSV(txtB);
+        state.bw = bwParsed.entries;
+        state.unsupported = bwParsed.unsupported;
+        state.diff = window.VaultSyncEngine.compareVaults(state.apple, state.bw);
+        const dBw = window.VaultSyncEngine.generateDeltaForBitwarden(state.diff.newInApple);
+        const dAp = window.VaultSyncEngine.generateDeltaForApple(state.diff.newInBitwarden);
+
+        out.style.display = "block";
+        out.innerHTML = "";
+
+        const p = document.createElement("p");
+        p.textContent = `Résumé : ${state.diff.identical.length} identique(s) | ${state.diff.newInApple.length} nouveau(x) Apple→BW | ${state.diff.newInBitwarden.length} nouveau(x) BW→Apple | ${state.diff.passwordModified.length} mdp modifié(s) | ${state.diff.usernameModified.length} identifiant(s) modifié(s) | ${state.diff.candidates.length} candidat(s) manuel(s) | ${state.unsupported.length} non couvert(s) | ${state.diff.totpWarnings.length} alerte(s) TOTP`;
+        out.appendChild(p);
+
+        const btnBw = document.createElement("button");
+        btnBw.textContent = "Télécharger delta-bitwarden.csv";
+        btnBw.onclick = () => downloadCSV("delta-bitwarden.csv", dBw);
+        out.appendChild(btnBw);
+
+        const btnCopyBw = document.createElement("button");
+        btnCopyBw.textContent = "Copier delta Bitwarden";
+        btnCopyBw.onclick = () => copyWithFallback("delta Bitwarden", dBw, btnCopyBw);
+        out.appendChild(btnCopyBw);
+
+        const btnAp = document.createElement("button");
+        btnAp.textContent = "Télécharger delta-apple.csv";
+        btnAp.onclick = () => downloadCSV("delta-apple.csv", dAp);
+        out.appendChild(btnAp);
+
+        const btnCopyAp = document.createElement("button");
+        btnCopyAp.textContent = "Copier delta Apple";
+        btnCopyAp.onclick = () => copyWithFallback("delta Apple", dAp, btnCopyAp);
+        out.appendChild(btnCopyAp);
+
+        addListSection(out, "Nouveaux dans Apple (à importer dans Bitwarden)", state.diff.newInApple, x => `${x.title || x.host} — ${x.url} — ${x.username}`);
+        addListSection(out, "Nouveaux dans Bitwarden (à importer dans Apple)", state.diff.newInBitwarden, x => `${x.title || x.host} — ${x.url} — ${x.username}`);
+        addListSection(out, "Mots de passe différents (résolution manuelle)", state.diff.passwordModified, x => `${x.apple.title || x.apple.host} (${x.apple.username})`);
+        addListSection(out, "Identifiants différents (résolution manuelle)", state.diff.usernameModified, x => `${x.apple.host} : Apple=${x.apple.username} / BW=${x.bitwarden.username}`);
+        addListSection(out, "Candidats incertains (validation manuelle)", state.diff.candidates, x => `${x.apple.title} (${x.apple.host}) ↔ ${x.bitwarden.title} (${x.bitwarden.host}) — ${x.reason}`);
+        addListSection(out, "Alertes TOTP (exclus du delta)", state.diff.totpWarnings, x => `[${x.source}] ${x.title} — ${x.reason}`);
+        addListSection(out, "Doublons internes Apple", state.diff.appleDups, g => `${g[0].host} (${g[0].username}) ×${g.length}`);
+        addListSection(out, "Doublons internes Bitwarden", state.diff.bwDups, g => `${g[0].host} (${g[0].username}) ×${g.length}`);
+        addListSection(out, "Données Bitwarden non couvertes (ignorées intactes)", state.unsupported, x => `[${x.type}] ${x.name}`);
+      } catch (err) {
+        out.style.display = "block";
+        out.textContent = "Erreur lors de l'analyse CSV : " + err.message;
+      }
+    });
+
+    document.getElementById("clearBtn").addEventListener("click", () => {
+      state = { apple: [], bw: [], unsupported: [], diff: null };
+      revokeAllBlobUrls();
+      hideCopyFallback();
+      document.getElementById("appleFile").value = "";
+      document.getElementById("bwFile").value = "";
+      const out = document.getElementById("output");
+      out.innerHTML = "";
+      out.style.display = "none";
+    });
+  }
+  </script>
+</body>
+</html>
