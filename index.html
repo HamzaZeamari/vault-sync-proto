@@ -4,30 +4,55 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; img-src 'none'; font-src 'none'; media-src 'none'; frame-src 'none';" />
-  <title>Test Prototype — Sync Apple Passwords ↔ Bitwarden</title>
+  <title>Sync Apple Passwords ↔ Bitwarden (Local)</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 900px; margin: 20px auto; padding: 0 14px; color: #111; line-height: 1.45; }
-    .warn { background: #fff3cd; border: 1px solid #ffe69c; padding: 12px; border-radius: 8px; margin-bottom: 14px; font-size: 14px; }
-    .card { border: 1px solid #ddd; border-radius: 8px; padding: 14px; margin-bottom: 14px; }
-    button { padding: 10px 14px; border-radius: 8px; border: 1px solid #ccc; background: #f8f9fa; cursor: pointer; font-size: 15px; margin: 4px 6px 4px 0; }
-    button.primary { background: #0d6efd; color: #fff; border-color: #0d6efd; }
-    ul { padding-left: 18px; }
-    .muted { color: #555; font-size: 13px; }
-    .fallback-box { background: #f8f9fa; border: 1px solid #ced4da; border-radius: 8px; padding: 12px; margin-top: 12px; }
-    .fallback-box textarea { width: 100%; box-sizing: border-box; min-height: 110px; font-family: monospace; font-size: 12px; margin: 8px 0; padding: 8px; }
+    :root { --bg: #f6f7f9; --card: #fff; --border: #dce0e5; --primary: #0d6efd; --warn-bg: #fff3cd; --warn-bd: #ffe69c; --danger: #b02a37; --ok: #146c43; --muted: #555; }
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 960px; margin: 18px auto; padding: 0 14px 40px; color: #111; background: var(--bg); line-height: 1.45; }
+    h1 { font-size: 1.45rem; margin-bottom: 10px; }
+    h2 { font-size: 1.15rem; margin: 18px 0 8px; }
+    h3 { font-size: 1.02rem; margin: 14px 0 6px; }
+    .warn { background: var(--warn-bg); border: 1px solid var(--warn-bd); padding: 12px; border-radius: 10px; margin-bottom: 14px; font-size: 14px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    button { padding: 9px 13px; border-radius: 8px; border: 1px solid #c6ccd2; background: #f8f9fa; cursor: pointer; font-size: 14px; color: #111; }
+    button.primary { background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600; }
+    button.small { padding: 5px 10px; font-size: 13px; }
+    select, input[type="file"] { max-width: 100%; font-size: 14px; padding: 6px; }
+    .item-box { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 8px 0; background: #fcfcfd; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .badge { display: inline-block; font-size: 12px; padding: 2px 7px; border-radius: 999px; background: #e9ecef; margin-right: 6px; }
+    .badge.warn-b { background: #ffe5d0; color: #7c2d12; }
+    .badge.ok-b { background: #d1e7dd; color: var(--ok); }
+    .choices { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; font-size: 14px; }
+    .pwd-line { font-family: monospace; font-size: 13px; background: #f1f3f5; padding: 4px 8px; border-radius: 6px; margin: 6px 0; display: inline-block; }
+    .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; margin-bottom: 12px; }
+    .stat { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: #fafbfc; }
+    .stat strong { display: block; font-size: 1.2rem; }
+    .fallback-box { background: #f8f9fa; border: 1px solid #adb5bd; border-radius: 10px; padding: 12px; margin-top: 12px; }
+    .fallback-box textarea { width: 100%; min-height: 110px; font-family: monospace; font-size: 12px; margin: 8px 0; padding: 8px; }
+    ul { padding-left: 18px; margin: 6px 0; }
+    details { margin-top: 8px; }
+    summary { cursor: pointer; font-weight: 600; }
   </style>
 </head>
 <body>
-  <h1>Prototype Test — Apple Passwords ↔ Bitwarden</h1>
+  <h1>Synchronisation locale — Apple Passwords ↔ Bitwarden</h1>
   <div class="warn">
-    <strong>Phase de test (données fictives uniquement) :</strong> n'utilisez jamais vos vrais exports sur ce prototype. Les CSV sont en clair. Tout s'exécute localement (CSP <code>default-src 'none'</code>, <code>connect-src 'none'</code>, <code>form-action 'none'</code>, zéro stockage). « Vider la session » efface les références JS et révoque les URLs Blob temporaires (sans garantir l'effacement physique de la RAM).
+    <strong>Traitement 100 % local :</strong> aucune donnée ne quitte votre appareil (CSP <code>default-src 'none'</code>, <code>connect-src 'none'</code>, <code>form-action 'none'</code>, zéro stockage). Les CSV importés/exportés sont en clair : supprimez-les de l’app Fichiers et du presse-papiers après l’import. « Vider la session » efface les références JS et révoque les URLs Blob (sans garantir l’effacement physique de la RAM).
   </div>
 
   <div class="card">
-    <label>CSV Apple Passwords : <input type="file" id="appleFile" accept=".csv,text/csv" /></label><br /><br />
-    <label>CSV Bitwarden : <input type="file" id="bwFile" accept=".csv,text/csv" /></label><br /><br />
-    <button class="primary" id="runBtn">Comparer localement</button>
-    <button id="clearBtn">Vider la session</button>
+    <div style="margin-bottom:10px;">
+      <label><strong>1. CSV Apple Passwords :</strong><br /><input type="file" id="appleFile" accept=".csv,text/csv" /></label>
+    </div>
+    <div style="margin-bottom:12px;">
+      <label><strong>2. CSV Bitwarden (individuel) :</strong><br /><input type="file" id="bwFile" accept=".csv,text/csv" /></label>
+    </div>
+    <div class="row">
+      <button class="primary" id="runBtn">Comparer localement</button>
+      <button id="clearBtn">Vider la session</button>
+    </div>
   </div>
 
   <div id="output" class="card" style="display:none;"></div>
@@ -36,7 +61,7 @@
     <strong id="copyFallbackTitle">Copie manuelle de secours</strong>
     <p id="copyFallbackHint" class="muted"></p>
     <textarea id="copyFallbackArea" readonly aria-label="Contenu CSV à copier manuellement"></textarea>
-    <div>
+    <div class="row">
       <button id="selectFallbackBtn">Tout sélectionner</button>
       <button id="closeFallbackBtn">Fermer et effacer cette zone</button>
     </div>
@@ -287,8 +312,6 @@
       }
       const rawSecret = val.replace(/\s+/g, "").toUpperCase();
       if (/^[A-Z2-7]{16,}={0,6}$/.test(rawSecret)) {
-        // Un secret Base32 brut est accepté par Bitwarden, mais n'est pas garanti équivalent à une URI otpauth:// pour Apple Passwords
-        // (issuer, label, algorithm, digits et period peuvent différer des valeurs par défaut).
         return {
           present: true, valid: true, format: "raw-base32",
           params: { secret: rawSecret, algorithm: null, digits: null, period: null, issuer: "", label: "" },
@@ -320,11 +343,13 @@
         if (r.length !== APPLE_HEADERS.length) throw new Error(`Ligne Apple ${i + 1} : nombre de colonnes incorrect (${r.length}).`);
         const obj = {};
         APPLE_HEADERS.forEach((h, idx) => { obj[h] = r[idx] ?? ""; });
+        const urlInfo = extractHostAndUrl(obj.URL);
         entries.push({
           source: "apple", id: "apple-" + i, title: obj.Title.trim(), url: obj.URL.trim(),
+          allHosts: urlInfo.host ? [urlInfo.host] : [],
           username: obj.Username.trim(), usernameKey: obj.Username.trim().toLowerCase(),
           password: obj.Password, notes: obj.Notes, totpRaw: obj.OTPAuth.trim(),
-          totpInfo: validateTOTP(obj.OTPAuth), ...extractHostAndUrl(obj.URL)
+          totpInfo: validateTOTP(obj.OTPAuth), ...urlInfo
         });
       }
       return entries;
@@ -350,8 +375,10 @@
         }
         const rawUris = obj.login_uri.split(",").map(s => s.trim()).filter(Boolean);
         const primaryUrl = rawUris[0] || "";
+        const allHosts = [...new Set(rawUris.map(u => extractHostAndUrl(u).host).filter(Boolean))];
         entries.push({
           source: "bitwarden", id: "bw-" + i, title: obj.name.trim(), url: primaryUrl, allUrls: rawUris,
+          allHosts,
           username: obj.login_username.trim(), usernameKey: obj.login_username.trim().toLowerCase(),
           password: obj.login_password, notes: obj.notes, totpRaw: obj.login_totp.trim(),
           totpInfo: validateTOTP(obj.login_totp), ...extractHostAndUrl(primaryUrl)
@@ -370,7 +397,13 @@
       return [...map.values()].filter(g => g.length > 1);
     }
 
-    function compareVaults(appleEntries, bwEntries, manualPairs = []) {
+    function hostsOverlap(a, b) {
+      if (a.host && b.host && a.host === b.host) return true;
+      if (a.host && Array.isArray(b.allHosts) && b.allHosts.includes(a.host)) return true;
+      return false;
+    }
+
+    function compareVaults(appleEntries, bwEntries, manualPairs = [], rejectedCandidateKeys = new Set()) {
       const appleDups = detectInternalDuplicates(appleEntries);
       const bwDups = detectInternalDuplicates(bwEntries);
       const matchedApple = new Set();
@@ -393,7 +426,7 @@
 
       for (const a of appleEntries) {
         if (matchedApple.has(a.id)) continue;
-        const exact = bwEntries.filter(b => !matchedBw.has(b.id) && a.host && b.host && a.host === b.host && a.usernameKey === b.usernameKey);
+        const exact = bwEntries.filter(b => !matchedBw.has(b.id) && hostsOverlap(a, b) && a.usernameKey === b.usernameKey);
         if (exact.length === 1) {
           const b = exact[0];
           matchedApple.add(a.id); matchedBw.add(b.id);
@@ -407,8 +440,8 @@
 
       for (const a of [...unmatchedApple]) {
         if (matchedApple.has(a.id)) continue;
-        const sameHostBw = unmatchedBw.filter(b => !matchedBw.has(b.id) && a.host && b.host === a.host);
-        const sameHostApple = unmatchedApple.filter(x => !matchedApple.has(x.id) && x.host === a.host);
+        const sameHostBw = unmatchedBw.filter(b => !matchedBw.has(b.id) && hostsOverlap(a, b));
+        const sameHostApple = unmatchedApple.filter(x => !matchedApple.has(x.id) && x.host && x.host === a.host);
         if (sameHostBw.length === 1 && sameHostApple.length === 1) {
           const b = sameHostBw[0];
           matchedApple.add(a.id); matchedBw.add(b.id);
@@ -420,6 +453,7 @@
       const stillBw = bwEntries.filter(b => !matchedBw.has(b.id));
       for (const a of stillApple) {
         for (const b of stillBw) {
+          if (rejectedCandidateKeys.has(`${a.id}|${b.id}`)) continue;
           const sameRoot = a.rootDomain && b.rootDomain && a.rootDomain === b.rootDomain && a.host !== b.host;
           const sameCredsDiffUrl = a.usernameKey && a.usernameKey === b.usernameKey && a.password === b.password;
           const sameTitleUser = a.title && b.title && a.title.toLowerCase() === b.title.toLowerCase() && a.usernameKey === b.usernameKey;
@@ -475,7 +509,14 @@
   })(typeof window !== "undefined" ? window : globalThis);
 
   if (typeof document !== "undefined") {
-    let state = { apple: [], bw: [], unsupported: [], diff: null };
+    let state = {
+      apple: [], bw: [], unsupported: [], diff: null,
+      manualPairs: [],
+      rejectedCandidates: new Set(),
+      excludedNewApple: new Set(),
+      excludedNewBw: new Set(),
+      conflictChoices: new Map()
+    };
     let activeBlobUrls = [];
 
     function revokeAllBlobUrls() {
@@ -533,18 +574,299 @@
       btn.textContent = `Zone manuelle ouverte (${label})`;
     }
 
-    function addListSection(parent, title, items, formatter) {
-      const h = document.createElement("h3");
-      h.textContent = `${title} (${items.length})`;
-      parent.appendChild(h);
-      if (items.length === 0) return;
-      const ul = document.createElement("ul");
-      for (const item of items) {
-        const li = document.createElement("li");
-        li.textContent = formatter(item);
-        ul.appendChild(li);
+    function computeCurrentDeltas() {
+      const toBw = state.diff.newInApple.filter(a => !state.excludedNewApple.has(a.id));
+      const toApple = state.diff.newInBitwarden.filter(b => !state.excludedNewBw.has(b.id));
+
+      for (const c of [...state.diff.passwordModified, ...state.diff.usernameModified]) {
+        const key = `${c.apple.id}|${c.bitwarden.id}`;
+        const choice = state.conflictChoices.get(key) || "ignore";
+        if (choice === "keep-apple") toBw.push(c.apple);
+        else if (choice === "keep-bw") toApple.push(c.bitwarden);
       }
-      parent.appendChild(ul);
+
+      return {
+        toBw,
+        toApple,
+        deltaBwCsv: window.VaultSyncEngine.generateDeltaForBitwarden(toBw),
+        deltaAppleCsv: window.VaultSyncEngine.generateDeltaForApple(toApple)
+      };
+    }
+
+    function addStat(grid, label, value) {
+      const d = document.createElement("div");
+      d.className = "stat";
+      const s = document.createElement("strong");
+      s.textContent = String(value);
+      const sp = document.createElement("span");
+      sp.className = "muted";
+      sp.textContent = label;
+      d.appendChild(s);
+      d.appendChild(sp);
+      grid.appendChild(d);
+    }
+
+    function renderResults() {
+      const out = document.getElementById("output");
+      out.style.display = "block";
+      out.innerHTML = "";
+
+      state.diff = window.VaultSyncEngine.compareVaults(state.apple, state.bw, state.manualPairs, state.rejectedCandidates);
+      const deltas = computeCurrentDeltas();
+
+      const grid = document.createElement("div");
+      grid.className = "summary-grid";
+      addStat(grid, "Identiques", state.diff.identical.length);
+      addStat(grid, "Export → Bitwarden", deltas.toBw.length);
+      addStat(grid, "Export → Apple", deltas.toApple.length);
+      addStat(grid, "Conflits MDP", state.diff.passwordModified.length);
+      addStat(grid, "Conflits Identifiant", state.diff.usernameModified.length);
+      addStat(grid, "Candidats manuels", state.diff.candidates.length);
+      addStat(grid, "Alertes TOTP", state.diff.totpWarnings.length);
+      addStat(grid, "Non couverts BW", state.unsupported.length);
+      out.appendChild(grid);
+
+      const actionRow = document.createElement("div");
+      actionRow.className = "row";
+
+      const btnBw = document.createElement("button");
+      btnBw.className = "primary";
+      btnBw.textContent = `Télécharger delta-bitwarden.csv (${deltas.toBw.length})`;
+      btnBw.onclick = () => downloadCSV("delta-bitwarden.csv", computeCurrentDeltas().deltaBwCsv);
+      actionRow.appendChild(btnBw);
+
+      const btnCopyBw = document.createElement("button");
+      btnCopyBw.textContent = "Copier delta Bitwarden";
+      btnCopyBw.onclick = () => copyWithFallback("delta Bitwarden", computeCurrentDeltas().deltaBwCsv, btnCopyBw);
+      actionRow.appendChild(btnCopyBw);
+
+      const btnAp = document.createElement("button");
+      btnAp.className = "primary";
+      btnAp.textContent = `Télécharger delta-apple.csv (${deltas.toApple.length})`;
+      btnAp.onclick = () => downloadCSV("delta-apple.csv", computeCurrentDeltas().deltaAppleCsv);
+      actionRow.appendChild(btnAp);
+
+      const btnCopyAp = document.createElement("button");
+      btnCopyAp.textContent = "Copier delta Apple";
+      btnCopyAp.onclick = () => copyWithFallback("delta Apple", computeCurrentDeltas().deltaAppleCsv, btnCopyAp);
+      actionRow.appendChild(btnCopyAp);
+      out.appendChild(actionRow);
+
+      if (state.diff.candidates.length > 0) {
+        const h = document.createElement("h2");
+        h.textContent = `Candidats incertains à valider (${state.diff.candidates.length})`;
+        out.appendChild(h);
+        for (const cand of state.diff.candidates) {
+          const box = document.createElement("div");
+          box.className = "item-box";
+          const title = document.createElement("div");
+          title.textContent = `Apple : ${cand.apple.title || cand.apple.host} (${cand.apple.username || "sans identifiant"}) ↔ Bitwarden : ${cand.bitwarden.title || cand.bitwarden.host} (${cand.bitwarden.username || "sans identifiant"})`;
+          const reason = document.createElement("div");
+          reason.className = "muted";
+          reason.textContent = `${cand.reason} | ${cand.apple.url} vs ${cand.bitwarden.url}`;
+          const btns = document.createElement("div");
+          btns.style.marginTop = "8px";
+          const bPair = document.createElement("button");
+          bPair.className = "small primary";
+          bPair.textContent = "Associer ces deux entrées";
+          bPair.onclick = () => {
+            state.manualPairs.push({ appleId: cand.apple.id, bwId: cand.bitwarden.id });
+            renderResults();
+          };
+          const bSkip = document.createElement("button");
+          bSkip.className = "small";
+          bSkip.textContent = "Garder séparées";
+          bSkip.onclick = () => {
+            state.rejectedCandidates.add(`${cand.apple.id}|${cand.bitwarden.id}`);
+            renderResults();
+          };
+          btns.appendChild(bPair);
+          btns.appendChild(bSkip);
+          box.appendChild(title);
+          box.appendChild(reason);
+          box.appendChild(btns);
+          out.appendChild(box);
+        }
+      }
+
+      const renderConflictList = (titleText, list, kind) => {
+        if (list.length === 0) return;
+        const h = document.createElement("h2");
+        h.textContent = `${titleText} (${list.length})`;
+        out.appendChild(h);
+        for (const c of list) {
+          const key = `${c.apple.id}|${c.bitwarden.id}`;
+          const currentChoice = state.conflictChoices.get(key) || "ignore";
+          const box = document.createElement("div");
+          box.className = "item-box";
+
+          const head = document.createElement("div");
+          head.textContent = `${c.apple.title || c.apple.host} — ${c.apple.host}`;
+          box.appendChild(head);
+
+          const detail = document.createElement("div");
+          detail.className = "muted";
+          detail.textContent = kind === "pwd"
+            ? `Identifiant : ${c.apple.username || "(vide)"} | Conflit de mot de passe`
+            : `Apple : ${c.apple.username || "(vide)"} | Bitwarden : ${c.bitwarden.username || "(vide)"}`;
+          box.appendChild(detail);
+
+          if (kind === "pwd") {
+            const pwdWrap = document.createElement("div");
+            const pwdSpan = document.createElement("span");
+            pwdSpan.className = "pwd-line";
+            pwdSpan.textContent = "Apple : •••••••• | BW : ••••••••";
+            let revealed = false;
+            const toggleBtn = document.createElement("button");
+            toggleBtn.className = "small";
+            toggleBtn.style.marginLeft = "8px";
+            toggleBtn.textContent = "Afficher";
+            toggleBtn.onclick = () => {
+              revealed = !revealed;
+              pwdSpan.textContent = revealed
+                ? `Apple : ${c.apple.password} | BW : ${c.bitwarden.password}`
+                : "Apple : •••••••• | BW : ••••••••";
+              toggleBtn.textContent = revealed ? "Masquer" : "Afficher";
+            };
+            pwdWrap.appendChild(pwdSpan);
+            pwdWrap.appendChild(toggleBtn);
+            box.appendChild(pwdWrap);
+          }
+
+          const choices = document.createElement("div");
+          choices.className = "choices";
+          const opts = [
+            { val: "ignore", label: "Ignorer pour l'instant (aucune modification automatique)" },
+            { val: "keep-apple", label: "Garder la version Apple → inclure dans delta-bitwarden.csv" },
+            { val: "keep-bw", label: "Garder la version Bitwarden → inclure dans delta-apple.csv" }
+          ];
+          for (const opt of opts) {
+            const lbl = document.createElement("label");
+            const radio = document.createElement("input");
+            radio.type = "radio";
+            radio.name = `conflict-${key}`;
+            radio.value = opt.val;
+            radio.checked = currentChoice === opt.val;
+            radio.onchange = () => {
+              state.conflictChoices.set(key, opt.val);
+              renderResults();
+            };
+            lbl.appendChild(radio);
+            lbl.appendChild(document.createTextNode(" " + opt.label));
+            choices.appendChild(lbl);
+          }
+          box.appendChild(choices);
+          out.appendChild(box);
+        }
+      };
+
+      renderConflictList("Mots de passe différents (résolution manuelle)", state.diff.passwordModified, "pwd");
+      renderConflictList("Identifiants différents (résolution manuelle)", state.diff.usernameModified, "user");
+
+      const renderNewSection = (titleText, items, excludedSet, targetLabel) => {
+        const h = document.createElement("h2");
+        h.textContent = `${titleText} (${items.length})`;
+        out.appendChild(h);
+        if (items.length === 0) {
+          const p = document.createElement("p");
+          p.className = "muted";
+          p.textContent = "Aucune entrée.";
+          out.appendChild(p);
+          return;
+        }
+        for (const x of items) {
+          const box = document.createElement("div");
+          box.className = "item-box";
+          const lbl = document.createElement("label");
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = !excludedSet.has(x.id);
+          cb.onchange = () => {
+            if (cb.checked) excludedSet.delete(x.id);
+            else excludedSet.add(x.id);
+            renderResults();
+          };
+          lbl.appendChild(cb);
+          lbl.appendChild(document.createTextNode(` Exporter vers ${targetLabel} : ${x.title || x.host} — ${x.username || "(sans identifiant)"} — ${x.url || "(sans URL)"}`));
+          box.appendChild(lbl);
+          out.appendChild(box);
+        }
+      };
+
+      renderNewSection("Uniquement dans Apple (nouveau ou supprimé de Bitwarden)", state.diff.newInApple, state.excludedNewApple, "delta-bitwarden.csv");
+      renderNewSection("Uniquement dans Bitwarden (nouveau ou supprimé d'Apple)", state.diff.newInBitwarden, state.excludedNewBw, "delta-apple.csv");
+
+      if (state.diff.newInApple.length > 0 && state.diff.newInBitwarden.length > 0) {
+        const h = document.createElement("h2");
+        h.textContent = "Rapprochement manuel libre";
+        out.appendChild(h);
+        const box = document.createElement("div");
+        box.className = "item-box row";
+        const selA = document.createElement("select");
+        selA.id = "manualAppleSelect";
+        for (const a of state.diff.newInApple) {
+          const o = document.createElement("option");
+          o.value = a.id;
+          o.textContent = `Apple: ${a.title || a.host} (${a.username || "-"})`;
+          selA.appendChild(o);
+        }
+        const selB = document.createElement("select");
+        selB.id = "manualBwSelect";
+        for (const b of state.diff.newInBitwarden) {
+          const o = document.createElement("option");
+          o.value = b.id;
+          o.textContent = `BW: ${b.title || b.host} (${b.username || "-"})`;
+          selB.appendChild(o);
+        }
+        const bMatch = document.createElement("button");
+        bMatch.className = "small primary";
+        bMatch.textContent = "Associer manuellement";
+        bMatch.onclick = () => {
+          if (selA.value && selB.value) {
+            state.manualPairs.push({ appleId: selA.value, bwId: selB.value });
+            renderResults();
+          }
+        };
+        box.appendChild(selA);
+        box.appendChild(selB);
+        box.appendChild(bMatch);
+        out.appendChild(box);
+      }
+
+      if (state.manualPairs.length > 0) {
+        const bResetPairs = document.createElement("button");
+        bResetPairs.className = "small";
+        bResetPairs.textContent = `Réinitialiser les associations manuelles (${state.manualPairs.length})`;
+        bResetPairs.onclick = () => {
+          state.manualPairs = [];
+          state.rejectedCandidates.clear();
+          renderResults();
+        };
+        out.appendChild(bResetPairs);
+      }
+
+      const addSimpleList = (titleText, items, formatter, openByDefault = true) => {
+        if (items.length === 0) return;
+        const det = document.createElement("details");
+        det.open = openByDefault;
+        const sum = document.createElement("summary");
+        sum.textContent = `${titleText} (${items.length})`;
+        det.appendChild(sum);
+        const ul = document.createElement("ul");
+        for (const it of items) {
+          const li = document.createElement("li");
+          li.textContent = formatter(it);
+          ul.appendChild(li);
+        }
+        det.appendChild(ul);
+        out.appendChild(det);
+      };
+
+      addSimpleList("Alertes TOTP (exclus du delta)", state.diff.totpWarnings, x => `[${x.source}] ${x.title} — ${x.reason}`);
+      addSimpleList("Doublons internes Apple (aucune suppression auto)", state.diff.appleDups, g => `${g[0].host} (${g[0].username}) ×${g.length}`);
+      addSimpleList("Doublons internes Bitwarden (aucune suppression auto)", state.diff.bwDups, g => `${g[0].host} (${g[0].username}) ×${g.length}`);
+      addSimpleList("Données Bitwarden non couvertes (ignorées intactes)", state.unsupported, x => `[${x.type}] ${x.name}`);
+      addSimpleList("Comptes identiques (aucune action)", state.diff.identical, x => `${x.apple.title || x.apple.host} (${x.apple.username || "-"})`, false);
     }
 
     document.getElementById("selectFallbackBtn").addEventListener("click", () => {
@@ -573,46 +895,12 @@
         const bwParsed = window.VaultSyncEngine.parseBitwardenCSV(txtB);
         state.bw = bwParsed.entries;
         state.unsupported = bwParsed.unsupported;
-        state.diff = window.VaultSyncEngine.compareVaults(state.apple, state.bw);
-        const dBw = window.VaultSyncEngine.generateDeltaForBitwarden(state.diff.newInApple);
-        const dAp = window.VaultSyncEngine.generateDeltaForApple(state.diff.newInBitwarden);
-
-        out.style.display = "block";
-        out.innerHTML = "";
-
-        const p = document.createElement("p");
-        p.textContent = `Résumé : ${state.diff.identical.length} identique(s) | ${state.diff.newInApple.length} nouveau(x) Apple→BW | ${state.diff.newInBitwarden.length} nouveau(x) BW→Apple | ${state.diff.passwordModified.length} mdp modifié(s) | ${state.diff.usernameModified.length} identifiant(s) modifié(s) | ${state.diff.candidates.length} candidat(s) manuel(s) | ${state.unsupported.length} non couvert(s) | ${state.diff.totpWarnings.length} alerte(s) TOTP`;
-        out.appendChild(p);
-
-        const btnBw = document.createElement("button");
-        btnBw.textContent = "Télécharger delta-bitwarden.csv";
-        btnBw.onclick = () => downloadCSV("delta-bitwarden.csv", dBw);
-        out.appendChild(btnBw);
-
-        const btnCopyBw = document.createElement("button");
-        btnCopyBw.textContent = "Copier delta Bitwarden";
-        btnCopyBw.onclick = () => copyWithFallback("delta Bitwarden", dBw, btnCopyBw);
-        out.appendChild(btnCopyBw);
-
-        const btnAp = document.createElement("button");
-        btnAp.textContent = "Télécharger delta-apple.csv";
-        btnAp.onclick = () => downloadCSV("delta-apple.csv", dAp);
-        out.appendChild(btnAp);
-
-        const btnCopyAp = document.createElement("button");
-        btnCopyAp.textContent = "Copier delta Apple";
-        btnCopyAp.onclick = () => copyWithFallback("delta Apple", dAp, btnCopyAp);
-        out.appendChild(btnCopyAp);
-
-        addListSection(out, "Nouveaux dans Apple (à importer dans Bitwarden)", state.diff.newInApple, x => `${x.title || x.host} — ${x.url} — ${x.username}`);
-        addListSection(out, "Nouveaux dans Bitwarden (à importer dans Apple)", state.diff.newInBitwarden, x => `${x.title || x.host} — ${x.url} — ${x.username}`);
-        addListSection(out, "Mots de passe différents (résolution manuelle)", state.diff.passwordModified, x => `${x.apple.title || x.apple.host} (${x.apple.username})`);
-        addListSection(out, "Identifiants différents (résolution manuelle)", state.diff.usernameModified, x => `${x.apple.host} : Apple=${x.apple.username} / BW=${x.bitwarden.username}`);
-        addListSection(out, "Candidats incertains (validation manuelle)", state.diff.candidates, x => `${x.apple.title} (${x.apple.host}) ↔ ${x.bitwarden.title} (${x.bitwarden.host}) — ${x.reason}`);
-        addListSection(out, "Alertes TOTP (exclus du delta)", state.diff.totpWarnings, x => `[${x.source}] ${x.title} — ${x.reason}`);
-        addListSection(out, "Doublons internes Apple", state.diff.appleDups, g => `${g[0].host} (${g[0].username}) ×${g.length}`);
-        addListSection(out, "Doublons internes Bitwarden", state.diff.bwDups, g => `${g[0].host} (${g[0].username}) ×${g.length}`);
-        addListSection(out, "Données Bitwarden non couvertes (ignorées intactes)", state.unsupported, x => `[${x.type}] ${x.name}`);
+        state.manualPairs = [];
+        state.rejectedCandidates.clear();
+        state.excludedNewApple.clear();
+        state.excludedNewBw.clear();
+        state.conflictChoices.clear();
+        renderResults();
       } catch (err) {
         out.style.display = "block";
         out.textContent = "Erreur lors de l'analyse CSV : " + err.message;
@@ -620,7 +908,12 @@
     });
 
     document.getElementById("clearBtn").addEventListener("click", () => {
-      state = { apple: [], bw: [], unsupported: [], diff: null };
+      state = {
+        apple: [], bw: [], unsupported: [], diff: null,
+        manualPairs: [], rejectedCandidates: new Set(),
+        excludedNewApple: new Set(), excludedNewBw: new Set(),
+        conflictChoices: new Map()
+      };
       revokeAllBlobUrls();
       hideCopyFallback();
       document.getElementById("appleFile").value = "";
